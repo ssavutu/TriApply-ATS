@@ -1,5 +1,6 @@
 (ns triapply-ats.http-server-test
   (:require
+   [clojure.edn :as edn]
    [clojure.test :refer [deftest is testing]]
    [triapply-ats.http-server :as http-server]))
 
@@ -32,12 +33,29 @@
                   :params {"application-edn" "not edn {"}})))))
 
   (testing "an injected persistence boundary can accept applications"
-    (let [handler (http-server/make-handler (fn [_] {:id "app-123"}))
+    (let [handler (http-server/make-handler (fn [_] {:id "app-123"})
+                                            (constantly []))
           response (handler {:request-method :post
                              :uri "/api/v1/applications"
                              :params {"application-edn" "{:answers {}}"}})]
       (is (= 201 (:status response)))
       (is (= "{\"accepted\":true,\"id\":\"app-123\"}" (:body response)))))
+
+  (testing "reviewer application summaries are returned as EDN"
+    (let [handler (http-server/make-handler
+                   (constantly nil)
+                   (constantly [{:id "app-123"
+                                 :name "Jane Doe"
+                                 :email "jane@drexel.edu"}]))
+          response (handler {:request-method :get
+                             :uri "/api/v1/reviewer/applications"})]
+      (is (= 200 (:status response)))
+      (is (= "application/edn; charset=utf-8"
+             (get-in response [:headers "Content-Type"])))
+      (is (= {:applications [{:id "app-123"
+                              :name "Jane Doe"
+                              :email "jane@drexel.edu"}]}
+             (edn/read-string (:body response))))))
 
   (testing "unknown routes and methods are explicit"
     (is (= 404 (:status

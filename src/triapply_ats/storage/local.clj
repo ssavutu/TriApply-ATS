@@ -1,5 +1,6 @@
 (ns triapply-ats.storage.local
   (:require
+   [clojure.edn :as edn]
    [clojure.java.io :as io]
    [clojure.pprint :as pprint]
    [clojure.string :as str])
@@ -94,3 +95,49 @@
       (spit (io/file application-dir "submission.edn")
             (with-out-str (pprint/pprint submission)))
       submission)))
+
+(defn- read-edn-file [^File file]
+  (try
+    (with-open [reader (java.io.PushbackReader. (io/reader file))]
+      (edn/read {:eof nil} reader))
+    (catch Exception _
+      nil)))
+
+(defn- application-data [submission]
+  (let [value (get-in submission [:fields "application-edn"])]
+    (cond
+      (map? value) value
+      (string? value) (try
+                       (let [parsed (edn/read-string value)]
+                         (when (map? parsed) parsed))
+                       (catch Exception _ nil))
+      :else nil)))
+
+(defn- file-count [submission]
+  (count (:files submission)))
+
+(defn- summarize-submission [submission]
+  (let [application (application-data submission)
+        answers (:answers application)]
+    {:id (:id submission)
+     :submitted-at (:submitted-at submission)
+     :name (or (get answers "name") "Unknown applicant")
+     :email (or (get answers "email") "")
+     :sections (vec (:sections application))
+     :status "Submitted"
+     :file-count (file-count submission)}))
+
+(defn list-submissions [storage-root]
+  (let [applications-dir (io/file storage-root "applications")]
+    (if-not (.isDirectory applications-dir)
+      []
+      (->> (file-seq applications-dir)
+           (filter #(and (.isFile ^File %)
+                         (= "submission.edn" (.getName ^File %))))
+           (keep read-edn-file)
+           (sort-by :submitted-at)
+           reverse
+           vec))))
+
+(defn list-application-summaries [storage-root]
+  (mapv summarize-submission (list-submissions storage-root)))

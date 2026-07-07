@@ -17,3 +17,6 @@
     (when-let [application (parse-application (get params "application-edn"))]
       (storage/persist-submission! storage-root
                                    (assoc params "application-edn" application)))))
+
+(defn list-summaries [storage-root]
+  (storage/list-application-summaries storage-root))

@@ -16,6 +16,11 @@
    :headers {"Content-Type" "application/json; charset=utf-8"}
    :body body})
 
+(defn- edn-response [status body]
+  {:status status
+   :headers {"Content-Type" "application/edn; charset=utf-8"}
+   :body (pr-str body)})
+
 (defn- health-handler [_]
   (json-response 200 "{\"status\":\"ok\"}"))
 
@@ -33,6 +38,7 @@
         "<meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         "<title>TriApply ATS</title>"
+        "<link rel=\"icon\" type=\"image/x-icon\" href=\"/favicon.ico\">"
         "<script src=\"https://cdn.tailwindcss.com\"></script>"
         "</head>"
         "<body>"
@@ -56,13 +62,22 @@
          500
          "{\"error\":\"submission_failed\",\"message\":\"Application could not be stored.\"}")))))
 
+(defn- list-applications-handler [list-applications]
+  (fn [_]
+    (try
+      (edn-response 200 {:applications (list-applications)})
+      (catch Exception _
+        (edn-response 500 {:error :applications_unavailable})))))
+
 (defn make-handler
-  ([] (make-handler #(applications/submit! (runtime-config/storage-root) %)))
-  ([submit-application!]
+  ([] (make-handler #(applications/submit! (runtime-config/storage-root) %)
+                    #(applications/list-summaries (runtime-config/storage-root))))
+  ([submit-application! list-applications]
    (ring/ring-handler
     (ring/router
      [["/health" {:get health-handler}]
       ["/reviewer" {:get reviewer-handler}]
+      ["/api/v1/reviewer/applications" {:get (list-applications-handler list-applications)}]
       ["/api/v1/applications" {:post (create-application-handler submit-application!)}]])
     (ring/routes
      (ring/create-resource-handler {:path "/"})
