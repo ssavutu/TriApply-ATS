@@ -1,0 +1,13 @@
+.clj-kondo/.cache/
+.clj-kondo/imports/
+.lsp/
+.shadow-cljs/
+.lein-failures
+.lein-repl-history
+.nrepl-port
+node_modules/
+resources/public/js/
+resources/public/css/
+target/
+var/
+*.un~

@@ -1,0 +1,7 @@
+{:lein true
+ :builds
+ {:app
+  {:target :browser
+   :output-dir "resources/public/js"
+   :asset-path "/js"
+   :modules {:ats {:init-fn triapply-ats.client.app/init}}}}}

@@ -1,0 +1,17 @@
+{
+  "name": "triapply-ats",
+  "private": true,
+  "scripts": {
+    "cljs:watch": "shadow-cljs watch app",
+    "cljs:release": "shadow-cljs release app",
+    "assets:release": "npm run cljs:release",
+    "build": "npm run assets:release && lein uberjar"
+  },
+  "dependencies": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "shadow-cljs": "3.4.11"
+  }
+}
