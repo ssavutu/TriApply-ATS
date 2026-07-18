@@ -2,6 +2,7 @@
   (:require
    [cljs.reader :as reader]
    [clojure.string :as str]
+   [triapply-ats.client.application-detail :as application-detail]
    [reagent.core :as r]
    [reagent.dom.client :as rdom]))
 
@@ -9,6 +10,12 @@
   (r/atom {:loading? true
            :items []
            :error nil}))
+
+(defonce selected-application
+  (r/atom nil))
+
+(defonce route
+  (r/atom {:page :list}))
 
 (def time-formatter
   (js/Intl.DateTimeFormat. js/undefined #js {:hour "numeric"
@@ -51,6 +58,22 @@
           :else
           (str (.format date-formatter date) " at " time))))))
 
+(defn parse-route []
+  (let [hash (.-hash js/location)]
+    (if-let [[_ application-id] (re-matches #"^#/applications/([^/]+)$" hash)]
+      {:page :detail :application-id application-id}
+      {:page :list})))
+
+(defn set-route! [next-route]
+  (reset! route next-route)
+  (set! (.-hash js/location)
+        (case (:page next-route)
+          :detail (str "#/applications/" (:application-id next-route))
+          "")))
+
+(defn sync-route! []
+  (reset! route (parse-route)))
+
 (defn load-applications! []
   (swap! applications-state assoc :loading? true :error nil)
   (-> (js/fetch "/api/v1/reviewer/applications")
@@ -63,7 +86,15 @@
                  (reset! applications-state
                          {:loading? false
                           :items (vec (:applications parsed))
-                          :error nil}))))
+                          :error nil})
+                 (when-let [selected-id (:id @selected-application)]
+                   (reset! selected-application
+                           (some #(when (= selected-id (:id %)) %)
+                                 (:applications parsed))))
+                 (when-let [route-id (:application-id @route)]
+                   (reset! selected-application
+                           (some #(when (= route-id (:id %)) %)
+                                 (:applications parsed)))))))
       (.catch (fn [error]
                 (reset! applications-state
                         {:loading? false
@@ -75,7 +106,7 @@
    [:div {:class "text-sm text-slate-500"} label]
    [:div {:class "mt-2 text-2xl font-semibold text-slate-950"} value]])
 
-(defn applications-table [{:keys [loading? items error]}]
+(defn applications-table [{:keys [loading? items error]} on-select]
   [:section {:class "rounded border border-slate-200 bg-white"}
    [:div {:class "border-b border-slate-200 px-4 py-3"}
     [:h2 {:class "text-base font-semibold text-slate-950"} "Applications"]]
@@ -99,9 +130,15 @@
         [:th {:class "px-4 py-3 font-medium"} "Status"]
         [:th {:class "px-4 py-3 font-medium"} "Submitted"]]]
       [:tbody
-       (for [{:keys [id name email sections status submitted-at file-count]} items]
+       (for [{:keys [id name email sections status submitted-at file-count] :as application} items]
          ^{:key id}
-         [:tr {:class "border-t border-slate-200"}
+         [:tr {:class "cursor-pointer border-t border-slate-200 hover:bg-slate-50"
+               :role "button"
+               :tab-index 0
+               :on-click #(on-select application)
+               :on-key-down #(when (#{"Enter" " "} (.-key %))
+                               (.preventDefault %)
+                               (on-select application))}
           [:td {:class "px-4 py-3"}
            [:div {:class "font-medium text-slate-950"} name]
            [:div {:class "text-slate-500"} email]]
@@ -112,15 +149,32 @@
                 :title submitted-at}
            (natural-date submitted-at)]])]])])
 
-(defn resume-panel []
-  [:aside {:class "rounded border border-slate-200 bg-white p-4"}
-   [:h2 {:class "text-base font-semibold text-slate-950"} "Resume"]
-   [:div {:class "mt-4 rounded border border-dashed border-slate-300 p-4 text-sm text-slate-500"}
-    "Select an application to preview parsed resume text and download the original file."]])
+(defn list-page [state]
+  (let [{:keys [items]} state
+        file-count (reduce + (map #(or (:file-count %) 0) items))]
+    [:<>
+     [:div {:class "grid gap-4 sm:grid-cols-3"}
+      [stat-card {:label "Submitted" :value (count items)}]
+      [stat-card {:label "Needs review" :value (count items)}]
+      [stat-card {:label "Stored files" :value file-count}]]
+     [:div {:class "mt-6"}
+      [applications-table state
+       (fn [application]
+         (reset! selected-application application)
+         (set-route! {:page :detail :application-id (:id application)}))]]]))
+
+(defn detail-page [state application-id]
+  (let [application (or @selected-application
+                        (some #(when (= application-id (:id %)) %)
+                              (:items state)))]
+    [application-detail/application-detail
+     {:application application
+      :files (:files application)
+      :on-back #(set-route! {:page :list})}]))
 
 (defn app []
-  (let [{:keys [items] :as state} @applications-state
-        file-count (reduce + (map #(or (:file-count %) 0) items))]
+  (let [state @applications-state
+        current-route @route]
     [:main {:class "min-h-screen bg-slate-100 p-6 font-sans"}
      [:div {:class "mx-auto max-w-6xl"}
       [:header {:class "mb-6 flex items-center justify-between"}
@@ -131,13 +185,9 @@
                  :type "button"
                  :on-click load-applications!}
         "Refresh"]]
-      [:div {:class "grid gap-4 sm:grid-cols-3"}
-       [stat-card {:label "Submitted" :value (count items)}]
-       [stat-card {:label "Needs review" :value (count items)}]
-       [stat-card {:label "Stored files" :value file-count}]]
-      [:div {:class "mt-6 grid gap-6 lg:grid-cols-[1fr_320px]"}
-       [applications-table state]
-       [resume-panel]]]]))
+      (case (:page current-route)
+        :detail [detail-page state (:application-id current-route)]
+        [list-page state])]]))
 
 (defonce root (atom nil))
 
@@ -147,5 +197,7 @@
     (rdom/render @root [app])))
 
 (defn init []
+  (sync-route!)
+  (.addEventListener js/window "hashchange" sync-route!)
   (load-applications!)
   (mount!))

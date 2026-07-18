@@ -116,6 +116,9 @@
 (defn- file-count [submission]
   (count (:files submission)))
 
+(defn- public-file-metadata [submission]
+  (mapv #(dissoc % :path) (:files submission)))
+
 (defn- summarize-submission [submission]
   (let [application (application-data submission)
         answers (:answers application)]
@@ -125,7 +128,8 @@
      :email (or (get answers "email") "")
      :sections (vec (:sections application))
      :status "Submitted"
-     :file-count (file-count submission)}))
+     :file-count (file-count submission)
+     :files (public-file-metadata submission)}))
 
 (defn list-submissions [storage-root]
   (let [applications-dir (io/file storage-root "applications")]
